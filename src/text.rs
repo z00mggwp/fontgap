@@ -17,7 +17,7 @@ fn text(line: usize, key: &str, value: impl Into<String>) -> Text {
 /// The endings that are read when a folder is given.
 pub const KNOWN: &[&str] = &[
     "json", "arb", "po", "pot", "strings", "xml", "resx", "xlf", "xliff", "csv", "tsv", "srt", "vtt", "ass", "ssa", "sbv", "properties", "ftl",
-    "yaml", "yml", "ini", "lang", "txt",
+    "yaml", "yml", "ini", "lang", "txt", "rpy",
 ];
 
 pub fn read(path: &Path, bytes: &[u8]) -> Result<Vec<Text>, String> {
@@ -32,6 +32,7 @@ pub fn read(path: &Path, bytes: &[u8]) -> Result<Vec<Text>, String> {
         "tsv" => table(&all, b'\t'),
         "srt" | "vtt" | "sbv" => Ok(subtitles(&all)),
         "ass" | "ssa" => Ok(ass(&all)),
+        "rpy" => Ok(renpy(&all)),
         "properties" | "ftl" | "ini" | "lang" => Ok(pairs(&all, &['='])),
         "yaml" | "yml" => Ok(pairs(&all, &[':'])),
         _ => Ok(all.lines().enumerate().map(|(i, l)| text(i + 1, "", l)).collect()),
@@ -289,6 +290,92 @@ fn ass(all: &str) -> Vec<Text> {
     out
 }
 
+// Ren'Py marks literal opening braces with `{{` and formatting tags with `{...}`.
+fn renpy_without_tags(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(at) = rest.find('{') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        if let Some(after) = rest.strip_prefix("{{") {
+            out.push('{');
+            rest = after;
+        } else if let Some((_, after)) = rest.split_once('}') {
+            rest = after;
+        } else {
+            break;
+        }
+    }
+    out + rest
+}
+
+fn renpy_quoted(after_opening_quote: &str) -> Option<&str> {
+    let mut escaped = false;
+    for (at, ch) in after_opening_quote.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == '"' {
+            let tail = after_opening_quote[at + 1..].trim_start();
+            return (tail.is_empty() || tail.starts_with('#')).then_some(&after_opening_quote[..at]);
+        }
+    }
+    None
+}
+
+// Read the single-line forms without interpreting any game code.
+fn renpy(all: &str) -> Vec<Text> {
+    let mut out = vec![];
+    let (mut strings_block, mut python_block) = (None, None);
+    for (i, line) in all.lines().enumerate() {
+        let l = line.trim_start();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        let indent = line.len() - l.len();
+        strings_block = strings_block.filter(|&start| indent > start);
+        if python_block.is_some_and(|start| indent > start) {
+            continue;
+        }
+        python_block = None;
+        let header = l.split('#').next().unwrap_or_default().trim_end();
+        if let Some(header) = header.strip_suffix(':') {
+            let words: Vec<_> = header.split_whitespace().collect();
+            match words.as_slice() {
+                ["translate", _, "strings"] => {
+                    strings_block = Some(indent);
+                    continue;
+                }
+                ["python", ..] | ["init", "python", ..] | ["init", _, "python", ..] => {
+                    python_block = Some(indent);
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        let Some((prefix, rest)) = l.split_once('"') else { continue };
+        let speaker = prefix.trim_end();
+        let is_identifier = |s: &str| {
+            let mut chars = s.chars();
+            chars.next().is_some_and(|c| c == '_' || c.is_alphabetic())
+                && chars.all(|c| c == '_' || c.is_alphanumeric())
+        };
+        let visible = match speaker {
+            "old" | "new" => strings_block.is_some(),
+            "" => true,
+            "voice" | "play" | "image" | "show" | "scene" | "add" | "jump" | "call" | "return" | "define" | "default" => false,
+            _ => is_identifier(speaker) && prefix.len() != speaker.len(),
+        };
+        if visible {
+            if let Some(value) = renpy_quoted(rest) {
+                out.push(text(i + 1, speaker, renpy_without_tags(&unescape(value))));
+            }
+        }
+    }
+    out
+}
+
 fn pairs(all: &str, signs: &[char]) -> Vec<Text> {
     let mut out: Vec<Text> = vec![];
     for (i, line) in all.lines().enumerate() {
@@ -302,4 +389,40 @@ fn pairs(all: &str, signs: &[char]) -> Vec<Text> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod renpy_tests {
+    use super::{renpy, text};
+
+    #[test]
+    fn reads_quoted_text_and_drops_tags_but_keeps_literal_braces() {
+        let script = r#"translate en strings:
+    old "A{#context}"
+    new "{i}Say \"hi\"{/i}, use {{x}." # "ignore"
+old "outside the strings block"
+e "Hello"
+e "Visible: # tag name"
+"#;
+        assert_eq!(renpy(script), vec![
+            text(2, "old", "A"),
+            text(3, "new", r#"Say "hi", use {x}."#),
+            text(5, "e", "Hello"),
+            text(6, "e", "Visible: # tag name"),
+        ]);
+    }
+
+    #[test]
+    fn ignores_comments_python_resource_paths_and_incomplete_lines() {
+        let script = r#"# e "comment"
+voice "audio/ping.ogg"
+    init python:
+        "not narration"
+    $ e = "not dialogue"
+    "narration after code"
+e "unterminated
+    "not a menu label":
+"#;
+        assert_eq!(renpy(script), vec![text(6, "", "narration after code")]);
+    }
 }

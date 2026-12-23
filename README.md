@@ -39,7 +39,7 @@ It ends with 1 when a character is missing, so it can stop a build:
 
 | | |
 | --- | --- |
-| Games and apps | `json` `arb` `po` `strings` `xml` (Android) `resx` `xliff` `csv` `tsv` (Godot, Unity) `properties` `ftl` `yaml` `ini` `lang` |
+| Games and apps | `json` `arb` `po` `strings` `xml` (Android) `resx` `xliff` `csv` `tsv` (Godot, Unity) `rpy` (Ren'Py dialogue and string translations) `properties` `ftl` `yaml` `ini` `lang` |
 | Subtitles | `srt` `vtt` `ass` `ssa` `sbv` |
 | Everything else | as plain text |
 

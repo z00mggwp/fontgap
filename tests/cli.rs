@@ -112,6 +112,7 @@ fn each_kind_of_file() {
         ("a.srt", "1\n00:00:01,000 --> 00:00:02,000\n<i>Çay</i> {\\an8}\u{2026}\n", "Ç\u{2026}"),
         ("a.vtt", "WEBVTT\n\n00:01.000 --> 00:02.000\nça &amp; &nbsp;\n", "\u{a0}ç"),
         ("a.ass", "[Script Info]\nTitle: ü\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\i1}Hey, ş\\Nx\n", "ş"),
+        ("a.rpy", "translate tr strings:\n    # ö\n    old \"Go\"\n    new \"{font=ü}Git ş{/font}\"\nkéy \"Başla\"\n", "ş"),
         ("a.properties", "# ü\nkéy=\\u00e7a\n", "ç"),
         ("a.ftl", "# ü\nhi = Selam\n    ğ\n", "ğ"),
         ("a.yaml", "tr:\n  hi: \"Işık\"\n", "ış"),
@@ -133,6 +134,27 @@ fn says_where() {
     assert!(said.contains("ş  U+015F  latin small letter s with cedilla"), "{said}");
     assert!(said.contains("tr.po:2  start  Oyuna başla ve kazan ba..."), "{said}");
     assert!(said.contains("ok       ") && said.contains(" 2 missing "), "{said}");
+}
+
+#[test]
+fn renpy_checks_dialogue_and_translations_in_a_folder() {
+    let rpy = r#"define e = Character("Ü")
+voice "Ö.ogg"
+init python:
+    "Ä"
+$ label = "È"
+translate tr strings: # Ç
+    old "Café"
+    new "{font=Ö}Çay{/font}"
+new "À"
+e "She said \"İyi\". {{ok}" # Æ "not part of the text"
+"Güle güle"
+"#;
+    let d = Dir::new("renpy-folder", &[("tl/tr/dialogue.RPY", rpy)]);
+    let (code, said) = d.run(&["--font", "a.ttf", "."]);
+    assert_eq!(code, 1, "{said}");
+    assert_eq!(d.missing(&["."]), "Çéüİ");
+    assert!(said.contains("dialogue.RPY:10  e"), "{said}");
 }
 
 #[test]
