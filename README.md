@@ -1,3 +1,5 @@
+> **Note:** This project is no longer actively developed. The code and releases stay available.
+
 # Font Gap
 
 **Boxes instead of letters?** Font Gap compares your translations and subtitles with the font that you ship, and tells you which characters are missing and in which text. Before your players tell you.
