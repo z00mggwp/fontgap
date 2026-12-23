@@ -309,7 +309,8 @@ fn renpy_without_tags(line: &str) -> String {
     out + rest
 }
 
-fn renpy_quoted(after_opening_quote: &str) -> Option<&str> {
+// The text up to the closing quote, and what follows it.
+fn renpy_quoted(after_opening_quote: &str) -> Option<(&str, &str)> {
     let mut escaped = false;
     for (at, ch) in after_opening_quote.char_indices() {
         if escaped {
@@ -317,8 +318,7 @@ fn renpy_quoted(after_opening_quote: &str) -> Option<&str> {
         } else if ch == '\\' {
             escaped = true;
         } else if ch == '"' {
-            let tail = after_opening_quote[at + 1..].trim_start();
-            return (tail.is_empty() || tail.starts_with('#')).then_some(&after_opening_quote[..at]);
+            return Some((&after_opening_quote[..at], after_opening_quote[at + 1..].trim_start()));
         }
     }
     None
@@ -368,7 +368,10 @@ fn renpy(all: &str) -> Vec<Text> {
             _ => is_identifier(speaker) && prefix.len() != speaker.len(),
         };
         if visible {
-            if let Some(value) = renpy_quoted(rest) {
+            let Some((value, tail)) = renpy_quoted(rest) else { continue };
+            // A choice in a menu: "Go left": or "Go left" if brave:
+            let choice = speaker.is_empty() && (tail.starts_with(':') || tail.starts_with("if "));
+            if choice || tail.is_empty() || tail.starts_with('#') || tail.starts_with("with ") {
                 out.push(text(i + 1, speaker, renpy_without_tags(&unescape(value))));
             }
         }
@@ -413,6 +416,13 @@ e "Visible: # tag name"
     }
 
     #[test]
+    fn reads_choices_in_menus() {
+        let script = "menu:\n    \"Where to?\"\n    \"Go left\":\n        jump left\n    \"Go right\" if brave:\n        e \"Oh!\" with vpunch\n";
+        let read: Vec<_> = renpy(script).into_iter().map(|t| t.value).collect();
+        assert_eq!(read, ["Where to?", "Go left", "Go right", "Oh!"]);
+    }
+
+    #[test]
     fn ignores_comments_python_resource_paths_and_incomplete_lines() {
         let script = r#"# e "comment"
 voice "audio/ping.ogg"
@@ -421,7 +431,7 @@ voice "audio/ping.ogg"
     $ e = "not dialogue"
     "narration after code"
 e "unterminated
-    "not a menu label":
+    textbutton "not a choice" action Return()
 "#;
         assert_eq!(renpy(script), vec![text(6, "", "narration after code")]);
     }
