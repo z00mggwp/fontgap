@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0
+
+- Reads Ren'Py games (`.rpy`): dialogue, choices in menus and translated strings. Thanks to Eljees
+
 ## 0.1.0
 
 - Finds the characters that a font, or a chain of fallback fonts, cannot show, with the text and the place

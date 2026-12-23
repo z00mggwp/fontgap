@@ -418,7 +418,7 @@ e "Visible: # tag name"
     #[test]
     fn reads_choices_in_menus() {
         let script = "menu:\n    \"Where to?\"\n    \"Go left\":\n        jump left\n    \"Go right\" if brave:\n        e \"Oh!\" with vpunch\n";
-        let read: Vec<_> = renpy(script).into_iter().map(|t| t.value).collect();
+        let read: Vec<_> = renpy(script).into_iter().map(|t| t.text).collect();
         assert_eq!(read, ["Where to?", "Go left", "Go right", "Oh!"]);
     }
 
